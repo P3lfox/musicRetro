@@ -13,7 +13,7 @@ pub mod remix;
 mod watchdog;
 
 pub use decoder::Decoder;
-pub use engine::{Command, PlaybackState, Player, PlayerEvent};
+pub use engine::{Command, PlaybackState, Player, PlayerController, PlayerEvent};
 pub use error::{PlayerError, Result};
 pub use info::TrackInfo;
 pub use queue::{Queue, RepeatMode};

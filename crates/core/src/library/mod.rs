@@ -282,6 +282,22 @@ mod tests {
     }
 
     #[test]
+    fn concurrent_first_open_creates_the_schema_once() {
+        let dir = TempDir::new("lib-concurrent");
+        let db = dir.path().join("library.sqlite");
+        let covers = dir.path().join("covers");
+        let handles: Vec<_> = (0..4)
+            .map(|_| {
+                let (db, covers) = (db.clone(), covers.clone());
+                std::thread::spawn(move || Library::open(&db, covers).map(|_| ()))
+            })
+            .collect();
+        for h in handles {
+            h.join().expect("thread").expect("open");
+        }
+    }
+
+    #[test]
     fn index_persists_across_reopen() {
         let dir = TempDir::new("lib-persist");
         let root = dir.path().join("music");

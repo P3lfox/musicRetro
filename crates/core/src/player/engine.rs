@@ -148,6 +148,15 @@ impl Player {
             .map_err(|_| PlayerError::Disconnected)
     }
 
+    /// A cloneable, `Send` handle for issuing commands from other threads
+    /// (e.g. the UI) while this `Player` is owned by an event-reading thread.
+    pub fn controller(&self) -> PlayerController {
+        PlayerController {
+            commands: self.commands.clone(),
+            status: Arc::clone(&self.status),
+        }
+    }
+
     /// Events emitted by the engine, in order.
     pub fn events(&self) -> &Receiver<PlayerEvent> {
         &self.events
@@ -158,6 +167,29 @@ impl Player {
     }
 
     /// Current playback position, derived from frames the device consumed.
+    pub fn position(&self) -> Duration {
+        self.status.position()
+    }
+}
+
+/// Command-and-status handle to a [`Player`]; see [`Player::controller`].
+#[derive(Debug, Clone)]
+pub struct PlayerController {
+    commands: Sender<Command>,
+    status: Arc<Status>,
+}
+
+impl PlayerController {
+    pub fn send(&self, command: Command) -> Result<()> {
+        self.commands
+            .send(command)
+            .map_err(|_| PlayerError::Disconnected)
+    }
+
+    pub fn state(&self) -> PlaybackState {
+        self.status.state()
+    }
+
     pub fn position(&self) -> Duration {
         self.status.position()
     }
@@ -550,5 +582,34 @@ impl Engine {
     fn emit(&self, event: PlayerEvent) {
         // Nobody listening is fine (e.g. during shutdown).
         let _ = self.events.send(event);
+    }
+}
+
+#[cfg(test)]
+mod controller_tests {
+    use super::*;
+
+    #[test]
+    fn controller_commands_reach_the_engine_from_another_thread() {
+        let player = Player::spawn().expect("spawn player");
+        let controller = player.controller();
+        std::thread::spawn(move || controller.send(Command::Stop))
+            .join()
+            .expect("thread")
+            .expect("send");
+        // Stop on an empty queue reports the (unchanged) stopped state.
+        assert_eq!(player.state(), PlaybackState::Stopped);
+    }
+
+    #[test]
+    fn controller_reports_disconnect_after_shutdown() {
+        let player = Player::spawn().expect("spawn player");
+        let controller = player.controller();
+        drop(player);
+        assert!(matches!(
+            controller.send(Command::Play),
+            Err(PlayerError::Disconnected)
+        ));
+        assert_eq!(controller.state(), PlaybackState::Stopped);
     }
 }
