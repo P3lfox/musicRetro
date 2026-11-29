@@ -7,6 +7,7 @@ Measured per milestone (spec §3, §7). Release profile, idle window.
 | M0 | 2026-11-27 | Linux x86_64, Wayland, FemtoVG/Mesa | 12 MB | ~29 MB | ~79 MB | 0 ticks / 5 s | not measured |
 | M1 | 2026-11-27 | Linux x86_64, ALSA → PipeWire, `play` example | — | — | ~9 MB | ~1.2 % playing FLAC 44.1k, 0 paused | — |
 | M2 | 2026-11-29 | Linux x86_64, `scan` example, 4 albums / 58 FLAC (2.1 GB) | — | — | — | full scan 0.48 s, rescan 0.5 ms | — |
+| M5 | 2026-11-29 | Linux x86_64, Wayland, FemtoVG/Mesa, Now Playing visible + MPRIS | — | ~30 MB | — | playing 16-bit FLAC with the progress tick (500 ms): ~1.8 % (9 ticks/5 s); paused: tick stops | not measured |
 | M4 | 2026-11-29 | Linux x86_64, Wayland, FemtoVG/Mesa, album stack + playback | 17.2 MB | — | ~98 MB playing | browse ~0 (3 ticks/5 s), CD spinning ~20 % (99 ticks/5 s), playing with UI still ~2.6 % (13 ticks/5 s, 24-bit FLAC) | not measured |
 | M3 | 2026-11-29 | Linux x86_64, Wayland, FemtoVG/Mesa, Library screen with 4 albums | 15.7 MB | ~34 MB | ~84 MB | 0 ticks / 5 s | not measured |
 
@@ -26,3 +27,5 @@ Measured per milestone (spec §3, §7). Release profile, idle window.
   repaints the whole window every frame while it runs (~20 % of one core here). It stops as
   soon as the prompt is confirmed or dismissed. Candidate for the M6 performance toggles
   (e.g. lower spin frame rate or a static disc).
+- **M5:** progress refreshes every 500 ms only while the Now Playing screen is visible and
+  audio is playing; elapsed text is rewritten only when the second changes.

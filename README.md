@@ -12,6 +12,9 @@ Built with Rust + Slint. No browser, no Electron, no webviews.
 cargo run -p app-desktop            # debug
 # Library: ↑/↓ PgUp/PgDn Home/End wheel, Enter → album stack
 # Stack: ←/→ browse, Enter → CD out + PLAY?, Enter again → play, I info, Esc back
+# Now Playing: Space pause, ←/→ track, Shift+←/→ seek 10 s, ↑/↓ volume, S shuffle,
+#              R repeat (off/all/one), Esc back; N in Library reopens it
+# Media keys / OS overlay: SMTC on Windows, MPRIS on Linux
 cargo build --release -p app-desktop
 cargo fmt --all && cargo clippy --all-targets -- -D warnings
 
@@ -21,6 +24,9 @@ cargo run --release -p retro-core --example play -- <file-or-folder>...
 # M2: index folders (default: config.toml, else the OS music folder) and list albums
 cargo run --release -p retro-core --example scan -- [folder]...
 ```
+
+Linux builds need the D-Bus headers for media keys (`libdbus-1-dev` on Debian/Ubuntu,
+`dbus` on Arch).
 
 ## Library folders
 

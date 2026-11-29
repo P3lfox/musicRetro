@@ -4,10 +4,11 @@
 import { StatusBar, Palette } from "status-bar.slint";
 import { LibraryScreen, AlbumItem } from "library-screen.slint";
 import { AlbumStack, StackPhase } from "album-stack.slint";
+import { NowPlayingScreen, NowPlaying } from "now-playing.slint";
 
-export { AlbumItem, StackPhase }
+export { AlbumItem, StackPhase, NowPlaying }
 
-export enum Screen { library, stack }
+export enum Screen { library, stack, now-playing }
 
 export component AppWindow inherits Window {
     title: "Reproductor Retro";
@@ -37,10 +38,10 @@ export component AppWindow inherits Window {
     callback play-album(int);
 
     // Called by the app once playback actually started.
-    public function show-library() {
+    public function show-now-playing() {
         root.stack-phase = StackPhase.browse;
-        root.screen = Screen.library;
-        library.focus();
+        root.screen = Screen.now-playing;
+        now-playing-screen.focus();
     }
 
     forward-focus: library;
@@ -83,6 +84,11 @@ export component AppWindow inherits Window {
         selection-changed(i) => {
             root.album-selection-changed(i);
         }
+        now-playing-requested => {
+            if (root.now-playing != "") {
+                root.show-now-playing();
+            }
+        }
         activated(i) => {
             root.stack-phase = StackPhase.browse;
             root.screen = Screen.stack;
@@ -109,13 +115,29 @@ export component AppWindow inherits Window {
         }
     }
 
-    if root.now-playing != "": Text {
+    now-playing-screen := NowPlayingScreen {
+        active: root.screen == Screen.now-playing;
+        opacity: self.active ? 1 : 0;
+        visible: self.opacity > 0.01;
+        animate opacity { duration: 180ms; }
+        back => {
+            root.screen = Screen.library;
+            library.focus();
+        }
+    }
+
+    if root.now-playing != "" && root.screen != Screen.now-playing: Text {
         x: 24px;
         y: parent.height - self.height - 18px;
-        text: "▶ " + root.now-playing;
+        text: (NowPlaying.playing ? "▶ " : "❚❚ ") + root.now-playing + "   [N]";
         color: Palette.dim;
         font-size: 13px;
         font-family: "monospace";
+        TouchArea {
+            clicked => {
+                root.show-now-playing();
+            }
+        }
     }
 
     if root.loading || root.stack-phase == StackPhase.starting: Text {

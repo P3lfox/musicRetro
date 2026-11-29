@@ -2,6 +2,7 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod library_ui;
+mod media_keys;
 mod playback_ui;
 
 use std::time::Duration;
@@ -53,7 +54,10 @@ fn main() -> anyhow::Result<()> {
         }
     });
 
-    window.run()?;
+    window.show()?;
+    playback_ui::enable_media_keys(&window);
+    slint::run_event_loop()?;
+    window.hide()?;
     // Stop audio and let the engine thread exit before the process ends.
     let _ = player.send(Command::Shutdown);
     Ok(())

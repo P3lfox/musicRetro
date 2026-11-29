@@ -53,6 +53,8 @@ export component LibraryScreen inherits FocusScope {
     // Fired whenever `selected` changes, so the app can load nearby covers.
     callback selection-changed(int);
     callback activated(int);
+    // N: jump to the Now Playing screen.
+    callback now-playing-requested();
 
     // Fractional list position; follows `selected` with an ease-out, which
     // also gives held keys and fast wheel spins an inertial feel.
@@ -106,6 +108,10 @@ export component LibraryScreen inherits FocusScope {
         }
         if (event.text == Key.End) {
             root.move-by(root.albums.length);
+            return accept;
+        }
+        if (event.text == "n" || event.text == "N") {
+            root.now-playing-requested();
             return accept;
         }
         if ((event.text == Key.Return || event.text == " ") && root.albums.length > 0) {

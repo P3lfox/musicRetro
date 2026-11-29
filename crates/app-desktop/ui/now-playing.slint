@@ -1,0 +1,317 @@
+// Now Playing: large cover, track details, technical info, a thin
+// progress bar with mm:ss times, transport controls and volume.
+//
+// Progress only refreshes while this screen is visible and audio plays
+// (the Timer below), so a paused or hidden screen costs no CPU.
+
+import { Palette } from "status-bar.slint";
+
+// State pushed by the app; callbacks go back to the player.
+export global NowPlaying {
+    in property <string> title;
+    in property <string> artist;
+    in property <string> album;
+    // "FLAC · 44.1kHz · 24bit"
+    in property <string> tech;
+    in property <image> cover;
+    in property <bool> playing;
+    in property <bool> shuffle;
+    // 0 = off, 1 = all, 2 = one
+    in property <int> repeat;
+    in property <float> volume: 1.0;
+    // 0..1 of the current track.
+    in property <float> progress;
+    in property <string> elapsed: "00:00";
+    in property <string> total: "--:--";
+
+    callback toggle-pause();
+    callback next();
+    callback previous();
+    callback seek-to(float);
+    callback seek-by(int);
+    callback set-volume(float);
+    callback toggle-shuffle();
+    callback cycle-repeat();
+    // Called periodically while the screen is visible and playing.
+    callback tick();
+}
+
+component IconButton inherits Rectangle {
+    in property <string> commands;
+    in property <bool> active: true;
+    in property <string> badge;
+    callback clicked();
+    width: 40px;
+    height: 40px;
+    border-radius: 4px;
+    background: touch.has-hover ? #ffffff14 : transparent;
+
+    Path {
+        width: 22px;
+        height: 22px;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        fill: root.active ? Palette.text : Palette.dim;
+        stroke: root.active ? Palette.text : Palette.dim;
+        stroke-width: 0px;
+        opacity: root.active ? 1 : 0.5;
+        commands: root.commands;
+    }
+    if root.badge != "": Text {
+        x: parent.width - 12px;
+        y: 2px;
+        text: root.badge;
+        color: Palette.text;
+        font-size: 10px;
+        font-family: "monospace";
+    }
+    touch := TouchArea {
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+export component NowPlayingScreen inherits FocusScope {
+    in property <bool> active;
+    callback back();
+
+    property <length> cover-size: clamp(min(root.height * 0.58, root.width * 0.4), 160px, 460px);
+
+    key-pressed(event) => {
+        if (event.text == " " || event.text == Key.Return) {
+            NowPlaying.toggle-pause();
+            return accept;
+        }
+        if (event.text == Key.LeftArrow) {
+            if (event.modifiers.shift) {
+                NowPlaying.seek-by(-10000);
+            } else {
+                NowPlaying.previous();
+            }
+            return accept;
+        }
+        if (event.text == Key.RightArrow) {
+            if (event.modifiers.shift) {
+                NowPlaying.seek-by(10000);
+            } else {
+                NowPlaying.next();
+            }
+            return accept;
+        }
+        if (event.text == Key.UpArrow) {
+            NowPlaying.set-volume(min(1, NowPlaying.volume + 0.05));
+            return accept;
+        }
+        if (event.text == Key.DownArrow) {
+            NowPlaying.set-volume(max(0, NowPlaying.volume - 0.05));
+            return accept;
+        }
+        if (event.text == "s" || event.text == "S") {
+            NowPlaying.toggle-shuffle();
+            return accept;
+        }
+        if (event.text == "r" || event.text == "R") {
+            NowPlaying.cycle-repeat();
+            return accept;
+        }
+        if (event.text == Key.Escape || event.text == Key.Backspace) {
+            root.back();
+            return accept;
+        }
+        reject
+    }
+
+    Timer {
+        interval: 500ms;
+        running: root.active && NowPlaying.playing;
+        triggered => {
+            NowPlaying.tick();
+        }
+    }
+
+    // Cover.
+    Rectangle {
+        x: max(40px, root.width * 0.08);
+        y: (root.height - root.cover-size) / 2;
+        width: root.cover-size;
+        height: root.cover-size;
+        background: @linear-gradient(135deg, #24332c 0%, #121a16 100%);
+        Image {
+            width: parent.width;
+            height: parent.height;
+            source: NowPlaying.cover;
+            image-fit: cover;
+        }
+        Rectangle {
+            border-width: 1px;
+            border-color: #ffffff22;
+        }
+    }
+
+    VerticalLayout {
+        x: max(40px, root.width * 0.08) + root.cover-size + 40px;
+        y: 0;
+        width: root.width - self.x - 48px;
+        height: root.height;
+        alignment: center;
+        spacing: 8px;
+
+        Text {
+            text: NowPlaying.title;
+            color: #ffffff;
+            font-size: 30px;
+            font-weight: 300;
+            overflow: elide;
+        }
+        Text {
+            text: NowPlaying.artist;
+            color: Palette.text;
+            font-size: 19px;
+            overflow: elide;
+        }
+        Text {
+            text: NowPlaying.album;
+            color: Palette.dim;
+            font-size: 15px;
+            overflow: elide;
+        }
+        Text {
+            text: NowPlaying.tech;
+            color: Palette.dim;
+            font-size: 12px;
+            font-family: "monospace";
+            letter-spacing: 1px;
+        }
+
+        Rectangle {
+            height: 18px;
+        }
+
+        // Progress bar; click to seek.
+        Rectangle {
+            height: 14px;
+            Rectangle {
+                y: (parent.height - self.height) / 2;
+                height: 2px;
+                background: #ffffff26;
+            }
+            Rectangle {
+                x: 0;
+                y: (parent.height - self.height) / 2;
+                width: parent.width * clamp(NowPlaying.progress, 0, 1);
+                height: 2px;
+                background: Palette.text;
+            }
+            TouchArea {
+                clicked => {
+                    NowPlaying.seek-to(self.mouse-x / self.width);
+                }
+            }
+        }
+        HorizontalLayout {
+            Text {
+                text: NowPlaying.elapsed;
+                color: Palette.dim;
+                font-size: 12px;
+                font-family: "monospace";
+            }
+            Text {
+                text: NowPlaying.total;
+                color: Palette.dim;
+                font-size: 12px;
+                font-family: "monospace";
+                horizontal-alignment: right;
+            }
+        }
+
+        HorizontalLayout {
+            spacing: 6px;
+            alignment: start;
+            IconButton {
+                // Shuffle: two crossing arrows.
+                commands: "M3 6 H8 L15 18 H19 V16 L22 19 L19 22 V20 H14 L7 8 H3 Z M3 16 H8 L9.5 18.6 L8.4 20 L7 18 H3 Z M14 4 H19 V2 L22 5 L19 8 V6 H15 L13.4 8.8 L12.3 7.2 Z";
+                active: NowPlaying.shuffle;
+                clicked => {
+                    NowPlaying.toggle-shuffle();
+                }
+            }
+            IconButton {
+                // Previous: bar + left triangle.
+                commands: "M5 5 H8 V19 H5 Z M20 5 V19 L9 12 Z";
+                clicked => {
+                    NowPlaying.previous();
+                }
+            }
+            IconButton {
+                // Play triangle or pause bars.
+                commands: NowPlaying.playing ? "M6 4 H10 V20 H6 Z M14 4 H18 V20 H14 Z" : "M7 4 L20 12 L7 20 Z";
+                clicked => {
+                    NowPlaying.toggle-pause();
+                }
+            }
+            IconButton {
+                // Next: right triangle + bar.
+                commands: "M4 5 L15 12 L4 19 Z M16 5 H19 V19 H16 Z";
+                clicked => {
+                    NowPlaying.next();
+                }
+            }
+            IconButton {
+                // Repeat: loop with arrow heads.
+                commands: "M4 11 V8 H17 V5 L21 9 L17 13 V10 H6 V11 Z M20 13 V16 H7 V19 L3 15 L7 11 V14 H18 V13 Z";
+                active: NowPlaying.repeat != 0;
+                badge: NowPlaying.repeat == 2 ? "1" : "";
+                clicked => {
+                    NowPlaying.cycle-repeat();
+                }
+            }
+
+            Rectangle {
+                width: 24px;
+            }
+
+            // Volume.
+            VerticalLayout {
+                alignment: center;
+                spacing: 4px;
+                Text {
+                    text: "VOL " + round(NowPlaying.volume * 100);
+                    color: Palette.dim;
+                    font-size: 11px;
+                    font-family: "monospace";
+                }
+                Rectangle {
+                    width: 110px;
+                    height: 10px;
+                    Rectangle {
+                        y: (parent.height - self.height) / 2;
+                        height: 2px;
+                        background: #ffffff26;
+                    }
+                    Rectangle {
+                        x: 0;
+                        y: (parent.height - self.height) / 2;
+                        width: parent.width * NowPlaying.volume;
+                        height: 2px;
+                        background: Palette.text;
+                    }
+                    TouchArea {
+                        clicked => {
+                            NowPlaying.set-volume(clamp(self.mouse-x / self.width, 0, 1));
+                        }
+                    }
+                }
+            }
+        }
+
+        Text {
+            text: @tr("SPACE pause · ←/→ track · SHIFT+←/→ seek · ↑/↓ volume · S shuffle · R repeat · ESC back");
+            color: Palette.dim;
+            opacity: 0.7;
+            font-size: 11px;
+            font-family: "monospace";
+            wrap: word-wrap;
+        }
+    }
+}
