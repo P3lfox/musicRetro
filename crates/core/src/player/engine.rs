@@ -36,6 +36,8 @@ pub enum Command {
     Seek(Duration),
     SetVolume(f32),
     SetRepeat(RepeatMode),
+    /// Shuffle the rest of the queue (or restore album order).
+    SetShuffle(bool),
     Stop,
     Shutdown,
 }
@@ -172,6 +174,13 @@ impl Player {
     }
 }
 
+/// Seed for shuffling; quality does not matter, only that it varies.
+fn shuffle_seed() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0x9e37_79b9_7f4a_7c15, |d| d.as_nanos() as u64)
+}
+
 /// Command-and-status handle to a [`Player`]; see [`Player::controller`].
 #[derive(Debug, Clone)]
 pub struct PlayerController {
@@ -281,8 +290,12 @@ impl Engine {
         match command {
             Command::Load(tracks) => {
                 let repeat = self.queue.repeat();
+                let shuffle = self.queue.shuffle();
                 self.queue = Queue::new(tracks);
                 self.queue.set_repeat(repeat);
+                if shuffle {
+                    self.queue.set_shuffle(true, shuffle_seed());
+                }
                 match self.queue.current_index() {
                     Some(_) => self.start_current(),
                     None => self.stop(),
@@ -318,6 +331,7 @@ impl Engine {
                 }
             }
             Command::SetRepeat(mode) => self.queue.set_repeat(mode),
+            Command::SetShuffle(on) => self.queue.set_shuffle(on, shuffle_seed()),
             Command::Stop => self.stop(),
             Command::Shutdown => {}
         }

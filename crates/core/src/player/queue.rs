@@ -17,17 +17,23 @@ pub enum RepeatMode {
 #[derive(Debug, Default, Clone)]
 pub struct Queue {
     tracks: Vec<PathBuf>,
-    current: Option<usize>,
+    /// Play order as indices into `tracks` (identity unless shuffled).
+    order: Vec<usize>,
+    /// Position in `order` of the current track.
+    pos: Option<usize>,
     repeat: RepeatMode,
+    shuffle: bool,
 }
 
 impl Queue {
     pub fn new(tracks: Vec<PathBuf>) -> Self {
-        let current = (!tracks.is_empty()).then_some(0);
+        let pos = (!tracks.is_empty()).then_some(0);
         Self {
+            order: (0..tracks.len()).collect(),
             tracks,
-            current,
+            pos,
             repeat: RepeatMode::Off,
+            shuffle: false,
         }
     }
 
@@ -47,38 +53,62 @@ impl Queue {
         self.repeat = mode;
     }
 
+    pub fn shuffle(&self) -> bool {
+        self.shuffle
+    }
+
+    /// Turns shuffle on or off without interrupting the current track.
+    /// On: the current track stays current and the others follow in a
+    /// random order derived from `seed`. Off: album order resumes from
+    /// the current track.
+    pub fn set_shuffle(&mut self, on: bool, seed: u64) {
+        self.shuffle = on;
+        let current = self.current_index();
+        self.order = (0..self.tracks.len()).collect();
+        match (on, current) {
+            (true, Some(cur)) => {
+                self.order.swap(0, cur);
+                shuffle_in_place(&mut self.order[1..], seed);
+                self.pos = Some(0);
+            }
+            (true, None) => shuffle_in_place(&mut self.order, seed),
+            (false, cur) => self.pos = cur,
+        }
+    }
+
+    /// Index into the original track list of the current track.
     pub fn current_index(&self) -> Option<usize> {
-        self.current
+        self.pos.map(|p| self.order[p])
     }
 
     pub fn current(&self) -> Option<&Path> {
-        self.current.map(|i| self.tracks[i].as_path())
+        self.current_index().map(|i| self.tracks[i].as_path())
     }
 
     /// User-requested skip forward. Returns `None` at the end of the queue
     /// (unless repeating all), keeping the last track as current.
     pub fn skip_next(&mut self) -> Option<&Path> {
-        let i = self.current?;
-        let next = if i + 1 < self.tracks.len() {
-            i + 1
+        let p = self.pos?;
+        let next = if p + 1 < self.order.len() {
+            p + 1
         } else if self.repeat == RepeatMode::All {
             0
         } else {
             return None;
         };
-        self.current = Some(next);
+        self.pos = Some(next);
         self.current()
     }
 
     /// User-requested skip back. Stays on the first track unless repeating all.
     pub fn skip_previous(&mut self) -> Option<&Path> {
-        let i = self.current?;
-        let prev = match (i, self.repeat) {
-            (0, RepeatMode::All) => self.tracks.len() - 1,
+        let p = self.pos?;
+        let prev = match (p, self.repeat) {
+            (0, RepeatMode::All) => self.order.len() - 1,
             (0, _) => 0,
-            (i, _) => i - 1,
+            (p, _) => p - 1,
         };
-        self.current = Some(prev);
+        self.pos = Some(prev);
         self.current()
     }
 
@@ -88,6 +118,22 @@ impl Queue {
             RepeatMode::One => self.current(),
             RepeatMode::Off | RepeatMode::All => self.skip_next(),
         }
+    }
+}
+
+/// Fisher-Yates with a xorshift64* generator: no `rand` dependency, and a
+/// fixed seed gives a reproducible order in tests.
+fn shuffle_in_place(items: &mut [usize], seed: u64) {
+    let mut state = seed | 1;
+    let mut next = || {
+        state ^= state >> 12;
+        state ^= state << 25;
+        state ^= state >> 27;
+        state.wrapping_mul(0x2545_f491_4f6c_dd1d)
+    };
+    for i in (1..items.len()).rev() {
+        let j = (next() % (i as u64 + 1)) as usize;
+        items.swap(i, j);
     }
 }
 
@@ -171,6 +217,58 @@ mod tests {
     fn finish_on_last_track_stops_without_repeat() {
         let mut q = queue(1);
         assert_eq!(q.advance_after_finish(), None);
+    }
+
+    fn play_order(q: &mut Queue) -> Vec<usize> {
+        let mut order = vec![q.current_index().expect("current")];
+        while q.skip_next().is_some() {
+            order.push(q.current_index().expect("current"));
+        }
+        order
+    }
+
+    #[test]
+    fn shuffle_keeps_current_track_and_plays_each_track_once() {
+        let mut q = queue(8);
+        q.skip_next();
+        q.skip_next(); // on track 2
+        q.set_shuffle(true, 42);
+        assert!(q.shuffle());
+        assert_eq!(q.current_index(), Some(2));
+        let mut order = play_order(&mut q);
+        assert_eq!(order[0], 2);
+        assert_ne!(order, [2, 3, 4, 5, 6, 7, 0, 1], "order should be mixed");
+        order.sort_unstable();
+        assert_eq!(order, (0..8).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn shuffle_is_deterministic_for_a_seed() {
+        let (mut a, mut b) = (queue(10), queue(10));
+        a.set_shuffle(true, 7);
+        b.set_shuffle(true, 7);
+        assert_eq!(play_order(&mut a), play_order(&mut b));
+    }
+
+    #[test]
+    fn turning_shuffle_off_restores_album_order_from_current_track() {
+        let mut q = queue(6);
+        q.set_shuffle(true, 3);
+        q.skip_next();
+        let now = q.current_index().expect("current");
+        q.set_shuffle(false, 0);
+        assert!(!q.shuffle());
+        assert_eq!(q.current_index(), Some(now));
+        let rest = play_order(&mut q);
+        assert_eq!(rest, (now..6).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn shuffle_on_empty_queue_is_harmless() {
+        let mut q = queue(0);
+        q.set_shuffle(true, 1);
+        assert_eq!(q.current(), None);
+        assert_eq!(q.skip_next(), None);
     }
 
     #[test]
