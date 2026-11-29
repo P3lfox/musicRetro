@@ -1,6 +1,9 @@
-// M0 skeleton: static background + status bar (clock + pixel battery).
+// Main window: static background, status bar, and the Library screen.
 
-import { StatusBar } from "status-bar.slint";
+import { StatusBar, Palette } from "status-bar.slint";
+import { LibraryScreen, AlbumItem } from "library-screen.slint";
+
+export { AlbumItem }
 
 export component AppWindow inherits Window {
     title: "Reproductor Retro";
@@ -14,6 +17,17 @@ export component AppWindow inherits Window {
     in property <bool> battery-visible: false;
     in property <int> battery-cells: 0;
     in property <bool> battery-charging: false;
+
+    in property <[AlbumItem]> albums: [];
+    in-out property <int> selected-album: 0;
+    in property <string> library-empty-text: "";
+    // True while the library is being scanned.
+    in property <bool> loading: false;
+
+    callback album-selection-changed(int);
+    callback album-activated(int);
+
+    forward-focus: library;
 
     // Static night-sky background in desaturated olive / cyan / amber tones.
     Rectangle {
@@ -43,9 +57,31 @@ export component AppWindow inherits Window {
         }
     }
 
+    library := LibraryScreen {
+        albums: root.albums;
+        selected <=> root.selected-album;
+        empty-text: root.library-empty-text;
+        selection-changed(i) => {
+            root.album-selection-changed(i);
+        }
+        activated(i) => {
+            root.album-activated(i);
+        }
+    }
+
+    if root.loading: Text {
+        x: parent.width - self.width - 24px;
+        y: 44px;
+        text: "Loading…";
+        color: Palette.dim;
+        font-size: 13px;
+        font-family: "monospace";
+    }
+
     StatusBar {
         x: parent.width - self.width - 24px;
         y: 16px;
+        height: 24px;
         clock-text: root.clock-text;
         battery-visible: root.battery-visible;
         battery-cells: root.battery-cells;

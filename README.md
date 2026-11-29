@@ -9,7 +9,7 @@ Built with Rust + Slint. No browser, no Electron, no webviews.
 ## Development
 
 ```sh
-cargo run -p app-desktop            # debug
+cargo run -p app-desktop            # debug (Library: ↑/↓, PgUp/PgDn, Home/End, wheel)
 cargo build --release -p app-desktop
 cargo fmt --all && cargo clippy --all-targets -- -D warnings
 

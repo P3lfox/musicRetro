@@ -1,0 +1,224 @@
+// Library screen: a vertical column of album covers. The selected album is
+// drawn larger with its title and artist beside it; the rest shrink, dim,
+// and fade out toward the top and bottom edges.
+//
+// Every item's geometry derives from one animated `scroll` value, so the
+// screen only redraws while that animation runs (no idle frames).
+
+import { Palette } from "status-bar.slint";
+
+export struct AlbumItem {
+    title: string,
+    artist: string,
+    // "2001 · 15 TRACKS"
+    details: string,
+    explicit: bool,
+    // Empty until the thumbnail loader delivers it.
+    cover: image,
+}
+
+component CoverPlaceholder inherits Rectangle {
+    background: @linear-gradient(135deg, #24332c 0%, #121a16 100%);
+    Text {
+        text: "♪";
+        color: Palette.dim;
+        font-size: parent.height * 0.4;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+component ExplicitBadge inherits Rectangle {
+    width: 20px;
+    height: 20px;
+    border-width: 1px;
+    border-color: Palette.dim;
+    border-radius: 2px;
+    Text {
+        text: "E";
+        color: Palette.text;
+        font-size: 12px;
+        font-family: "monospace";
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+export component LibraryScreen inherits FocusScope {
+    in property <[AlbumItem]> albums;
+    in-out property <int> selected: 0;
+    // Shown when there are no albums (scanning, empty folder, error).
+    in property <string> empty-text: "";
+
+    // Fired whenever `selected` changes, so the app can load nearby covers.
+    callback selection-changed(int);
+    callback activated(int);
+
+    // Fractional list position; follows `selected` with an ease-out, which
+    // also gives held keys and fast wheel spins an inertial feel.
+    property <float> scroll: root.selected;
+    animate scroll {
+        duration: 320ms;
+        easing: cubic-bezier(0.215, 0.61, 0.355, 1); // ease-out-cubic
+    }
+
+    property <length> big: clamp(root.height * 0.36, 120px, 300px);
+    property <length> small: root.big * 0.5;
+    property <length> gap: 16px;
+    property <length> column-x: max(40px, root.width * 0.08);
+    property <length> center-y: root.height * 0.5;
+    // Distance from an edge over which items fade to transparent.
+    property <length> fade-band: root.height * 0.22;
+    // Wheel travel accumulated toward the next step.
+    property <length> wheel-acc: 0px;
+
+    function move-by(delta: int) {
+        if (root.albums.length == 0) {
+            return;
+        }
+        let target = clamp(root.selected + delta, 0, root.albums.length - 1);
+        if (target != root.selected) {
+            root.selected = target;
+            root.selection-changed(target);
+        }
+    }
+
+    key-pressed(event) => {
+        if (event.text == Key.UpArrow) {
+            root.move-by(-1);
+            return accept;
+        }
+        if (event.text == Key.DownArrow) {
+            root.move-by(1);
+            return accept;
+        }
+        if (event.text == Key.PageUp) {
+            root.move-by(-5);
+            return accept;
+        }
+        if (event.text == Key.PageDown) {
+            root.move-by(5);
+            return accept;
+        }
+        if (event.text == Key.Home) {
+            root.move-by(-root.albums.length);
+            return accept;
+        }
+        if (event.text == Key.End) {
+            root.move-by(root.albums.length);
+            return accept;
+        }
+        if ((event.text == Key.Return || event.text == " ") && root.albums.length > 0) {
+            root.activated(root.selected);
+            return accept;
+        }
+        reject
+    }
+
+    TouchArea {
+        scroll-event(event) => {
+            root.wheel-acc += event.delta-y;
+            // One notch of a mouse wheel; touchpads add up smaller deltas.
+            if (root.wheel-acc >= 40px) {
+                root.wheel-acc = 0px;
+                root.move-by(-1);
+            } else if (root.wheel-acc <= -40px) {
+                root.wheel-acc = 0px;
+                root.move-by(1);
+            }
+            accept
+        }
+    }
+
+    for album[i] in root.albums: Rectangle {
+        property <float> d: i - root.scroll;
+        property <float> grow: max(0, 1 - abs(self.d));
+        property <length> size: root.small + (root.big - root.small) * self.grow;
+        property <length> cy: root.center-y + self.d * (root.small + root.gap)
+            + clamp(self.d, -1, 1) * (root.big - root.small) / 2;
+        property <float> edge: clamp(min(self.cy, root.height - self.cy) / root.fade-band, 0, 1);
+
+        visible: abs(self.d) < 8 && self.edge > 0;
+        x: root.column-x + (root.big - self.size) / 2;
+        y: self.cy - self.size / 2;
+        width: self.size;
+        height: self.size;
+        opacity: (0.4 + 0.6 * self.grow) * self.edge;
+
+        if album.cover.width == 0: CoverPlaceholder { }
+        Image {
+            width: parent.width;
+            height: parent.height;
+            source: album.cover;
+            image-fit: cover;
+        }
+        Rectangle {
+            border-width: 1px;
+            border-color: #ffffff22;
+        }
+        TouchArea {
+            clicked => {
+                root.move-by(i - root.selected);
+                root.focus();
+            }
+            double-clicked => {
+                root.activated(i);
+            }
+        }
+    }
+
+    if root.albums.length > 0: VerticalLayout {
+        // Fades in as the list settles on the new selection.
+        property <float> settle: 1 - min(1, abs(root.scroll - root.selected) * 2.5);
+
+        x: root.column-x + root.big + 36px;
+        y: 0;
+        width: root.width - self.x - 40px;
+        height: root.height;
+        alignment: center;
+        spacing: 6px;
+        opacity: self.settle;
+
+        Text {
+            text: root.albums[root.selected].title;
+            color: #ffffff;
+            font-size: 30px;
+            font-weight: 300;
+            overflow: elide;
+        }
+        HorizontalLayout {
+            spacing: 10px;
+            alignment: start;
+            Text {
+                text: root.albums[root.selected].artist;
+                color: Palette.dim;
+                font-size: 20px;
+                overflow: elide;
+                vertical-alignment: center;
+            }
+            if root.albums[root.selected].explicit: VerticalLayout {
+                alignment: center;
+                ExplicitBadge { }
+            }
+        }
+        Text {
+            text: root.albums[root.selected].details;
+            color: Palette.dim;
+            font-size: 13px;
+            font-family: "monospace";
+            letter-spacing: 1px;
+        }
+    }
+
+    if root.albums.length == 0: Text {
+        text: root.empty-text;
+        color: Palette.dim;
+        font-size: 16px;
+        font-family: "monospace";
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        wrap: word-wrap;
+        width: root.width * 0.7;
+        x: (root.width - self.width) / 2;
+    }
+}

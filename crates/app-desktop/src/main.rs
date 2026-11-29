@@ -1,8 +1,12 @@
 // Hide the console window in Windows release builds.
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
+mod library_ui;
+
 use std::time::Duration;
 
+use anyhow::Context;
+use retro_core::config::{AppPaths, Config};
 use retro_core::system::{battery, clock};
 use slint::{ComponentHandle, Timer, TimerMode};
 
@@ -21,6 +25,14 @@ fn main() -> anyhow::Result<()> {
 
     refresh_clock(&window);
     refresh_battery(&window);
+
+    let paths = AppPaths::detect().context("cannot locate the user's data folders")?;
+    let config = Config::load(&paths.config_file).unwrap_or_else(|e| {
+        eprintln!("config: {e}; using defaults");
+        Config::default()
+    });
+    let folders = config.library_folders(dirs::audio_dir());
+    library_ui::start(&window, paths, folders);
 
     let clock_timer = Timer::default();
     let weak = window.as_weak();
