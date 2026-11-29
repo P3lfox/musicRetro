@@ -1,0 +1,62 @@
+// Generic face-button glyphs (cross, circle, triangle) drawn as vector
+// paths, plus a "glyph + label" hint used in system panels and prompts.
+
+import { Palette } from "status-bar.slint";
+
+export enum GlyphKind { cross, circle, triangle }
+
+export component ButtonGlyph inherits Rectangle {
+    in property <GlyphKind> kind: GlyphKind.cross;
+    in property <color> tint: Palette.text;
+    width: 14px;
+    height: 14px;
+
+    if root.kind == GlyphKind.cross: Path {
+        width: parent.width;
+        height: parent.height;
+        viewbox-width: 10;
+        viewbox-height: 10;
+        stroke: root.tint;
+        stroke-width: 1.6px;
+        commands: "M 1.5 1.5 L 8.5 8.5 M 8.5 1.5 L 1.5 8.5";
+    }
+    if root.kind == GlyphKind.circle: Rectangle {
+        width: parent.width * 0.85;
+        height: parent.height * 0.85;
+        border-radius: self.width / 2;
+        border-width: 1.6px;
+        border-color: root.tint;
+    }
+    if root.kind == GlyphKind.triangle: Path {
+        width: parent.width;
+        height: parent.height;
+        viewbox-width: 10;
+        viewbox-height: 10;
+        stroke: root.tint;
+        stroke-width: 1.6px;
+        commands: "M 5 1.2 L 9.2 8.6 L 0.8 8.6 Z";
+    }
+}
+
+export component ButtonHint inherits HorizontalLayout {
+    in property <GlyphKind> kind;
+    in property <string> label;
+    in property <length> font-size: 13px;
+    spacing: 6px;
+    alignment: start;
+
+    VerticalLayout {
+        alignment: center;
+        ButtonGlyph {
+            kind: root.kind;
+        }
+    }
+    Text {
+        text: root.label;
+        color: Palette.text;
+        font-size: root.font-size;
+        font-family: "monospace";
+        letter-spacing: 1px;
+        vertical-alignment: center;
+    }
+}

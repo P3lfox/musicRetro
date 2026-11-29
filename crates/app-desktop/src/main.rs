@@ -2,11 +2,13 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod library_ui;
+mod playback_ui;
 
 use std::time::Duration;
 
 use anyhow::Context;
 use retro_core::config::{AppPaths, Config};
+use retro_core::player::Command;
 use retro_core::system::{battery, clock};
 use slint::{ComponentHandle, Timer, TimerMode};
 
@@ -32,6 +34,7 @@ fn main() -> anyhow::Result<()> {
         Config::default()
     });
     let folders = config.library_folders(dirs::audio_dir());
+    let player = playback_ui::start(&window, paths.clone())?;
     library_ui::start(&window, paths, folders);
 
     let clock_timer = Timer::default();
@@ -51,6 +54,8 @@ fn main() -> anyhow::Result<()> {
     });
 
     window.run()?;
+    // Stop audio and let the engine thread exit before the process ends.
+    let _ = player.send(Command::Shutdown);
     Ok(())
 }
 

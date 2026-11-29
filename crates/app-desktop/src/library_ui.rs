@@ -77,13 +77,19 @@ pub fn start(window: &AppWindow, paths: AppPaths, folders: Vec<PathBuf>) {
     window.on_album_selection_changed(|index| {
         with_state(|state| state.load_covers_near(usize::try_from(index).unwrap_or(0)));
     });
-    window.on_album_activated(|_index| {
-        // Album stack + playback arrive in M4/M5.
-    });
 
     window.set_loading(true);
     update_empty_text(window, &folders, true);
     spawn_scan(window.as_weak(), paths, folders);
+}
+
+/// The album shown at `index` in the current list.
+pub fn album_at(index: usize) -> Option<Album> {
+    STATE.with(|s| {
+        s.borrow()
+            .as_ref()
+            .and_then(|state| state.albums.get(index).cloned())
+    })
 }
 
 fn with_state(f: impl FnOnce(&mut State)) {

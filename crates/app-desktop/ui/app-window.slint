@@ -1,9 +1,13 @@
-// Main window: static background, status bar, and the Library screen.
+// Main window: static background, status bar, and the Library and
+// Album Stack screens.
 
 import { StatusBar, Palette } from "status-bar.slint";
 import { LibraryScreen, AlbumItem } from "library-screen.slint";
+import { AlbumStack, StackPhase } from "album-stack.slint";
 
-export { AlbumItem }
+export { AlbumItem, StackPhase }
+
+export enum Screen { library, stack }
 
 export component AppWindow inherits Window {
     title: "Reproductor Retro";
@@ -24,8 +28,20 @@ export component AppWindow inherits Window {
     // True while the library is being scanned.
     in property <bool> loading: false;
 
+    in-out property <Screen> screen: Screen.library;
+    in-out property <StackPhase> stack-phase: StackPhase.browse;
+    // "Title — Artist" of the playing track; empty when stopped.
+    in property <string> now-playing: "";
+
     callback album-selection-changed(int);
-    callback album-activated(int);
+    callback play-album(int);
+
+    // Called by the app once playback actually started.
+    public function show-library() {
+        root.stack-phase = StackPhase.browse;
+        root.screen = Screen.library;
+        library.focus();
+    }
 
     forward-focus: library;
 
@@ -61,15 +77,48 @@ export component AppWindow inherits Window {
         albums: root.albums;
         selected <=> root.selected-album;
         empty-text: root.library-empty-text;
+        opacity: root.screen == Screen.library ? 1 : 0;
+        visible: self.opacity > 0.01;
+        animate opacity { duration: 180ms; }
         selection-changed(i) => {
             root.album-selection-changed(i);
         }
         activated(i) => {
-            root.album-activated(i);
+            root.stack-phase = StackPhase.browse;
+            root.screen = Screen.stack;
+            stack.focus();
         }
     }
 
-    if root.loading: Text {
+    stack := AlbumStack {
+        albums: root.albums;
+        selected <=> root.selected-album;
+        phase <=> root.stack-phase;
+        opacity: root.screen == Screen.stack ? 1 : 0;
+        visible: self.opacity > 0.01;
+        animate opacity { duration: 180ms; }
+        selection-changed(i) => {
+            root.album-selection-changed(i);
+        }
+        back => {
+            root.screen = Screen.library;
+            library.focus();
+        }
+        play(i) => {
+            root.play-album(i);
+        }
+    }
+
+    if root.now-playing != "": Text {
+        x: 24px;
+        y: parent.height - self.height - 18px;
+        text: "▶ " + root.now-playing;
+        color: Palette.dim;
+        font-size: 13px;
+        font-family: "monospace";
+    }
+
+    if root.loading || root.stack-phase == StackPhase.starting: Text {
         x: parent.width - self.width - 24px;
         y: 44px;
         text: "Loading…";

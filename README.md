@@ -9,7 +9,9 @@ Built with Rust + Slint. No browser, no Electron, no webviews.
 ## Development
 
 ```sh
-cargo run -p app-desktop            # debug (Library: ↑/↓, PgUp/PgDn, Home/End, wheel)
+cargo run -p app-desktop            # debug
+# Library: ↑/↓ PgUp/PgDn Home/End wheel, Enter → album stack
+# Stack: ←/→ browse, Enter → CD out + PLAY?, Enter again → play, I info, Esc back
 cargo build --release -p app-desktop
 cargo fmt --all && cargo clippy --all-targets -- -D warnings
 
