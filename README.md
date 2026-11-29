@@ -15,9 +15,29 @@ cargo fmt --all && cargo clippy --all-targets -- -D warnings
 
 # M1: command-line player (p pause, n/b next/prev, s <secs> seek, +/- volume, r repeat, i info, q quit)
 cargo run --release -p retro-core --example play -- <file-or-folder>...
+
+# M2: index folders (default: config.toml, else the OS music folder) and list albums
+cargo run --release -p retro-core --example scan -- [folder]...
 ```
+
+## Library folders
+
+The app indexes the folders listed in `config.toml`; with none listed it uses
+the OS music folder (`~/Music`, `%USERPROFILE%\Music`).
+
+```toml
+[library]
+folders = ["/home/me/Music", "/mnt/nas/flac"]
+```
+
+| File | Linux | Windows |
+|---|---|---|
+| `config.toml` | `~/.config/reproductor-retro/` | `%APPDATA%\reproductor-retro\` |
+| `library.sqlite` (index) | `~/.local/share/reproductor-retro/` | `%APPDATA%\reproductor-retro\` |
+| cover thumbnails | `~/.cache/reproductor-retro/covers/` | `%LOCALAPPDATA%\reproductor-retro\covers\` |
+
+Deleting the index or the thumbnail cache is safe; they are rebuilt on the next scan.
 
 ## Downloads
 
 Windows builds are published on the GitHub **Releases** page.
-# musicRetro

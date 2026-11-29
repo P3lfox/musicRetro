@@ -8,9 +8,16 @@ repository.workspace = true
 [dependencies]
 chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
 cpal = "0.18.2"
+dirs = "7.0.0"
+image = { version = "0.25.10", default-features = false, features = ["jpeg", "png"] }
+lofty = "0.25.5"
 rtrb = "0.4.1"
+rusqlite = { version = "0.43.0", default-features = false, features = ["bundled"] }
+serde = { version = "1.0.229", features = ["derive"] }
 symphonia = { version = "0.6.1", default-features = false, features = ["flac", "mp3", "aac", "isomp4", "ogg", "vorbis", "wav", "pcm", "id3v2"] }
 thiserror = "2.0.21"
+toml = { version = "1.2.3", default-features = false, features = ["std", "serde", "parse", "display"] }
+walkdir = "2.5.1"
 
 # Battery status on Windows via GetSystemPowerStatus (tiny, no runtime).
 [target.'cfg(windows)'.dependencies]
