@@ -9,7 +9,8 @@ Debe ser **liviano como el software de esa época**: arranque rápido, poco uso 
 
 - **Plataforma inicial:** Windows (x86_64, MSVC).
 - **Plataformas futuras:** Android e iOS (y Linux/macOS de rebote). La arquitectura debe permitirlo desde el día 1.
-- **Prohibido:** navegador, Electron, Tauri, webviews, React/React Native, cualquier stack basado en HTML/JS.
+- **Prohibido:** Electron, Tauri, React/React Native, UI hecha en HTML/JS.
+- **Única excepción:** un webview oculto (`wry`/WebView2) que existe solo para el reproductor oficial de TIDAL, se carga bajo demanda y no dibuja nada en pantalla (ver sección 5, Fase 3).
 
 ## 2. Stack técnico
 
@@ -111,9 +112,50 @@ Sonidos cortos de navegación y confirmación (estilo consola), en `assets/sfx`,
 - **Cover Art Archive** para portadas faltantes (cachear en disco).
 - **Last.fm** para scrobbling (API key del usuario en config).
 
-### Fase 3 — Descubrimiento (opcional)
-- Previews de 30 s vía APIs públicas (Deezer / iTunes Search). Verificar los términos de uso vigentes antes de implementarlo.
-- Streaming completo (Spotify/Tidal): **fuera de alcance** por ahora; las APIs oficiales no permiten reproducción completa en reproductores propios. Solo reevaluarlo si aparece una vía oficial.
+### Fase 3 — Streaming con TIDAL (fuente principal de catálogo)
+Objetivo: catálogo masivo en alta calidad usando la cuenta TIDAL del usuario, con la **mínima superficie web posible**.
+
+**Reglas de TIDAL (no negociables):**
+- La reproducción de audio de TIDAL **solo** puede hacerse con el **Player module oficial y sin modificar** de su SDK (Web, Android, iOS). No hay SDK de escritorio nativo ni de Rust.
+- La reproducción completa requiere que el usuario se autentique con **Authorization Code Flow (PKCE)** o **Device Login**; sin eso solo hay previews.
+- **Nada de descargas** ni de guardar el audio en disco. Nada de librerías no oficiales, ni de credenciales extraídas de las apps de TIDAL ni de endpoints privados.
+- Registrar la app en developer.tidal.com y respetar sus términos vigentes (revisarlos antes de empezar).
+
+**Diseño "Rust primero, web mínima":**
+| Parte | Dónde vive | Cómo |
+|---|---|---|
+| Login | Rust (`core::online::tidal`) | OAuth 2.0 PKCE o Device Login contra el servidor de auth de TIDAL. Tokens guardados con `keyring` (Windows Credential Manager), nunca en texto plano. |
+| Catálogo, búsqueda, álbumes, portadas, favoritos, playlists | Rust | Llamadas HTTP directas a la TIDAL API (JSON:API, `openapi.tidal.com/v2`). Toda la UI sigue siendo Slint nativa. |
+| **Solo la reproducción** | **Webview oculto** | Crate `wry` (WebView2 en Windows). Carga una página local mínima (`tidal-bridge/index.html`) que empaqueta `@tidal-music/player` oficial. Sin UI visible. |
+| Puente | IPC | Rust → JS: `load(trackId)`, `play`, `pause`, `seek`, `setVolume`, `setToken`. JS → Rust: `progress`, `state`, `ended`, `error`, `streamInfo` (calidad efectiva). Mensajes JSON chicos. |
+
+**Reglas de consumo:**
+- El webview **no se crea** al iniciar la app. Se crea la primera vez que se reproduce algo de TIDAL y se destruye tras N minutos sin reproducir TIDAL (configurable).
+- La biblioteca local sigue usando `symphonia` + `cpal` sin webview.
+- Medir y anotar en `docs/perf.md` la RAM con y sin el webview activo.
+
+**Limitaciones aceptadas:**
+- El audio de TIDAL sale por el motor del webview (mezclador de Windows), no por `cpal`: **no hay bit-perfect ni modo exclusivo** para TIDAL. La UI muestra la calidad que informe el SDK.
+- **Riesgo principal a validar primero (spike):** el SDK web usa DRM del navegador (EME). Verificar que WebView2 pueda reproducir temas completos de TIDAL con DRM. Si no puede, documentar la alternativa antes de seguir (p. ej., en móvil usar los SDK nativos de Android/iOS, que no tienen este problema).
+
+**Móvil:** en Android/iOS usar el Player module nativo de TIDAL (ExoPlayer/AVPlayer) detrás del mismo trait `Source`, sin webview.
+
+### Abstracción de fuentes
+```rust
+trait Source {
+    fn id(&self) -> SourceId;               // Local, Tidal, (futuro: Qobuz)
+    fn search(&self, q: &str) -> Result<SearchResults>;
+    fn album(&self, id: &AlbumId) -> Result<Album>;
+    fn cover(&self, id: &AlbumId, size: u32) -> Result<ImageHandle>;
+    fn playback(&self) -> PlaybackBackend;  // Native(symphonia/cpal) | Bridge(webview TIDAL)
+}
+```
+La UI no sabe de dónde viene el audio; el `player` delega en el backend que corresponda.
+
+### Fase 4 — Otras fuentes (opcional)
+- **Qobuz**: API solo para partners (pedir credenciales a Qobuz). Si se consigue, entra como fuente nativa (URL de FLAC → `symphonia`), sin webview.
+- **Spotify**: solo como "control remoto" de la app oficial vía Web API (uso personal; modo desarrollo limitado a 5 usuarios y Premium).
+- Previews de 30 s (Deezer / iTunes Search) para descubrimiento.
 
 ## 6. Arquitectura
 
@@ -127,11 +169,12 @@ reproductor-retro/
 │  │  ├─ library/          # escaneo, índice SQLite, búsqueda
 │  │  ├─ metadata/         # lofty, portadas, caché de thumbnails
 │  │  ├─ player/           # symphonia + cpal, cola, estados, eventos
-│  │  ├─ online/           # MusicBrainz, Cover Art Archive, Last.fm (feature flag)
+│  │  ├─ online/           # MusicBrainz, Cover Art Archive, Last.fm, TIDAL API + auth (feature flags)
 │  │  └─ config/
 │  └─ app-desktop/         # binario Slint para Windows/Linux/macOS
 │     ├─ ui/               # archivos .slint (pantallas y componentes)
 │     ├─ shaders/          # efectos CRT/halftone/glitch
+│     ├─ tidal-bridge/     # ÚNICA parte web: index.html + bundle mínimo de @tidal-music/player
 │     └─ src/
 ├─ assets/
 │  ├─ fonts/
@@ -155,9 +198,12 @@ reproductor-retro/
 5. **M4 – Stack de álbumes + animación CD + prompt PLAY?**
 6. **M5 – Pantalla Reproduciendo** + teclas multimedia.
 7. **M6 – Efectos:** halftone, CRT, glitch de transición, sonidos de UI; toggles de rendimiento.
-8. **M7 – Metadatos online** (MusicBrainz/Cover Art/Last.fm).
-9. **M8 – Gamepad, temas de fondo, pulido.**
-10. **M9 – Port a Android**, después iOS.
+8. **T0 – Spike TIDAL (hacerlo temprano, en paralelo a M2–M3):** app de prueba mínima con `wry` + `@tidal-music/player` + login PKCE. Criterio de éxito: reproducir un tema **completo** de TIDAL dentro de WebView2 y controlarlo desde Rust. Medir RAM. Si falla, frenar y documentar por qué.
+9. **T1 – TIDAL en el núcleo:** login con `keyring`, catálogo/búsqueda/portadas por API en Rust, trait `Source` con backends `Native` y `Bridge`.
+10. **T2 – TIDAL en la UI:** biblioteca y stack de álbumes mezclando local + TIDAL (badge de origen), favoritos y playlists del usuario.
+11. **M7 – Metadatos online** (MusicBrainz/Cover Art/Last.fm).
+12. **M8 – Gamepad, temas de fondo, pulido.**
+13. **M9 – Port a Android** (TIDAL con SDK nativo), después iOS.
 
 En cada hito, medir y anotar en `docs/perf.md`: RAM en reposo, CPU en reproducción, tiempo de arranque y tamaño del binario.
 
